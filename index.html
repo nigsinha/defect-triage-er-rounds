@@ -1,0 +1,745 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Defect Triage · ER Rounds</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%9D%A4%EF%B8%8F%E2%80%8D%F0%9F%A9%B9%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&amp;family=Space+Grotesk:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+:root{
+  --void:#05080D;
+  --panel:#0C141D;
+  --panel-2:#101B27;
+  --line:#1D2A38;
+  --line-bright:#2C4256;
+  --text:#E7F1F5;
+  --text-soft:#8FA4B3;
+  --text-faint:#52677A;
+  --cyan:#38D9FF;
+  --cyan-soft:rgba(56,217,255,0.12);
+
+  --s1:#FF3B5C; --s2:#FF7A45; --s3:#FFC857; --s4:#4ADE80; --s5:#5EEAD4;
+  --p0:#B14EFF; --p1:#FF3B5C; --p2:#FFC857; --p3:#4ADE80;
+
+  --mono:'Share Tech Mono', ui-monospace, monospace;
+  --sans:'Space Grotesk', system-ui, sans-serif;
+
+  --ease-pop: cubic-bezier(.2,1.4,.4,1);
+}
+*{box-sizing:border-box;}
+html{scroll-behavior:smooth; color-scheme:dark;}
+@media (prefers-reduced-motion: reduce){
+  html{scroll-behavior:auto;}
+  *{animation:none !important; transition-duration:0.001ms !important;}
+}
+body{
+  margin:0; background:var(--void); color:var(--text); font-family:var(--sans);
+  line-height:1.6; -webkit-font-smoothing:antialiased; overflow-x:hidden;
+}
+h1,h2,h3,h4{margin:0; font-weight:700; letter-spacing:-0.01em;}
+p{margin:0 0 .8em;}
+.mono{font-family:var(--mono);}
+.skip-link{position:absolute; left:-9999px; top:0; background:var(--cyan); color:#03161c; padding:10px 16px; z-index:400; font-family:var(--mono); font-size:13px;}
+.skip-link:focus{left:0;}
+
+/* faint scanline / grid ambiance */
+body::before{
+  content:''; position:fixed; inset:0; pointer-events:none; z-index:1; opacity:.5;
+  background-image:
+    linear-gradient(rgba(56,217,255,0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(56,217,255,0.035) 1px, transparent 1px);
+  background-size:42px 42px;
+}
+
+#progress{position:fixed; top:0; left:0; height:3px; width:0%; background:linear-gradient(90deg,var(--p0),var(--s1),var(--s3),var(--s4)); z-index:300; box-shadow:0 0 12px rgba(56,217,255,.6);}
+
+/* ---------------- chapter rail ---------------- */
+.rail{position:fixed; right:18px; top:50%; transform:translateY(-50%); z-index:250; display:flex; flex-direction:column; gap:14px;}
+.rail button{
+  width:11px; height:11px; border-radius:50%; border:1.5px solid var(--line-bright); background:transparent; cursor:pointer; padding:0; position:relative;
+  transition:background .2s, border-color .2s, transform .2s;
+}
+.rail button::after{
+  content:attr(data-label); position:absolute; right:22px; top:50%; transform:translateY(-50%); white-space:nowrap;
+  font-family:var(--mono); font-size:11px; color:var(--text-soft); opacity:0; transition:opacity .2s; pointer-events:none;
+}
+.rail button:hover::after, .rail button:focus-visible::after{opacity:1;}
+.rail button.active{background:var(--cyan); border-color:var(--cyan); transform:scale(1.3); box-shadow:0 0 10px var(--cyan);}
+@media (max-width:760px){.rail{display:none;}}
+
+/* ---------------- generic scene scaffolding ---------------- */
+.scene{position:relative; padding:100px 24px; max-width:1080px; margin:0 auto; z-index:2;}
+.scene-tag{
+  font-family:var(--mono); font-size:12.5px; color:var(--cyan); letter-spacing:.14em; text-transform:uppercase;
+  display:flex; align-items:center; gap:10px; margin-bottom:14px;
+}
+.scene-tag .ln{width:28px; height:1px; background:var(--cyan);}
+.scene h2{font-size:clamp(26px,4vw,42px); margin-bottom:14px; max-width:680px;}
+.scene .lede{color:var(--text-soft); max-width:600px; font-size:16px; margin-bottom:48px;}
+
+.reveal{opacity:0; transform:translateY(28px); transition:opacity .7s var(--ease-pop), transform .7s var(--ease-pop);}
+.reveal.in{opacity:1; transform:translateY(0);}
+.stagger > *{transition-delay:calc(var(--i,0) * 90ms);}
+
+/* ====================================================
+   HERO
+   ==================================================== */
+.hero{
+  min-height:100vh; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center;
+  padding:60px 24px; position:relative; overflow:hidden;
+}
+.hero .pulse-ring{
+  position:absolute; width:900px; height:900px; border-radius:50%; border:1px solid rgba(56,217,255,0.08);
+  animation:ringPulse 6s ease-in-out infinite;
+}
+@keyframes ringPulse{0%,100%{transform:scale(.9); opacity:.5;} 50%{transform:scale(1.05); opacity:1;}}
+.hero-kicker{font-family:var(--mono); font-size:12.5px; color:var(--text-faint); letter-spacing:.2em; text-transform:uppercase; margin-bottom:22px; display:flex; align-items:center; gap:10px;}
+.hero-kicker .blip{width:8px; height:8px; border-radius:50%; background:var(--s1); box-shadow:0 0 0 0 rgba(255,59,92,.6); animation:blip 1.4s ease-out infinite;}
+@keyframes blip{0%{box-shadow:0 0 0 0 rgba(255,59,92,.55);} 70%{box-shadow:0 0 0 9px rgba(255,59,92,0);} 100%{box-shadow:0 0 0 0 rgba(255,59,92,0);}}
+.hero h1{font-size:clamp(34px,6.4vw,68px); line-height:1.04; max-width:880px;}
+.hero h1 .em{color:var(--cyan);}
+.hero p.deck{color:var(--text-soft); max-width:540px; font-size:17px; margin:20px auto 0;}
+
+.monitors{display:flex; gap:28px; margin-top:48px; flex-wrap:wrap; justify-content:center; position:relative; z-index:2;}
+.monitor{
+  background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:20px 24px; width:280px;
+  box-shadow:0 0 0 1px rgba(56,217,255,0.04), 0 20px 50px rgba(0,0,0,0.5);
+}
+.monitor .mlabel{font-family:var(--mono); font-size:11px; letter-spacing:.12em; color:var(--text-faint); text-transform:uppercase; display:flex; justify-content:space-between; margin-bottom:10px;}
+.monitor .mlabel span.live{color:var(--s4);}
+.ecg-wrap{height:60px; overflow:hidden; position:relative; border-radius:8px; background:#03090F;}
+.ecg-track{position:absolute; top:0; left:0; height:100%; width:200%; display:flex; animation:ecgScroll 1.1s linear infinite;}
+.ecg-track svg{height:100%; width:50%; flex-shrink:0; display:block;}
+@keyframes ecgScroll{from{transform:translateX(0);} to{transform:translateX(-50%);}}
+.monitor .reading{display:flex; justify-content:space-between; align-items:baseline; margin-top:12px;}
+.monitor .reading .num{font-family:var(--mono); font-size:30px; color:var(--s1);}
+.monitor .reading .unit{font-family:var(--mono); font-size:11px; color:var(--text-faint);}
+
+.queue-board{background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:20px 24px; width:280px; box-shadow:0 20px 50px rgba(0,0,0,0.5);}
+.queue-board .mlabel{font-family:var(--mono); font-size:11px; letter-spacing:.12em; color:var(--text-faint); text-transform:uppercase; margin-bottom:14px;}
+.flipboard{display:flex; gap:8px; justify-content:center; align-items:center;}
+.flipdigit{
+  width:56px; height:72px; background:#03090F; border-radius:8px; display:flex; align-items:center; justify-content:center;
+  font-family:var(--mono); font-size:34px; color:var(--cyan); border:1px solid var(--line-bright); perspective:300px;
+}
+.flipdigit span{display:inline-block; transition:transform .25s, opacity .25s;}
+.flipdigit.flipping span{transform:rotateX(80deg); opacity:0;}
+.now-serving-label{text-align:center; font-family:var(--mono); font-size:11px; color:var(--text-faint); margin-top:10px; letter-spacing:.1em;}
+
+.scroll-cue{margin-top:54px; font-family:var(--mono); font-size:12px; color:var(--text-faint); display:flex; flex-direction:column; align-items:center; gap:8px;}
+.scroll-cue .arrow{width:9px; height:9px; border-right:1.5px solid var(--cyan); border-bottom:1.5px solid var(--cyan); transform:rotate(45deg); animation:bounceArrow 1.6s ease-in-out infinite;}
+@keyframes bounceArrow{0%,100%{transform:translateY(0) rotate(45deg);} 50%{transform:translateY(6px) rotate(45deg);}}
+
+/* ====================================================
+   VITALS (Severity)
+   ==================================================== */
+.vitals-grid{display:flex; flex-direction:column; gap:16px;}
+.vital-card{
+  display:grid; grid-template-columns:72px 1fr 170px; gap:20px; align-items:center;
+  background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:18px 22px;
+  --i:0;
+}
+@media (max-width:760px){.vital-card{grid-template-columns:1fr; gap:12px;}}
+/* ====================================================
+   MOBILE OPTIMIZATIONS
+   ==================================================== */
+@media (max-width:600px){
+  .scene{padding:60px 16px;}
+  .hero{padding:40px 16px;}
+  .monitor, .queue-board{width:100%;}
+  .monitors{gap:16px;}
+  /* Larger quiz tap targets */
+  .pcard{min-height:140px;}
+  .pcard-inner{min-height:140px;}
+  .pface{padding:20px; min-height:140px;}
+  .pface .ptext{font-size:15px;}
+  /* Reduced vertical spacing */
+  .vitals-grid{gap:10px;}
+  .queue-list{gap:10px;}
+  .protocol-list{gap:10px;}
+  .pulse-grid{gap:10px;}
+  .scene .lede{margin-bottom:28px;}
+}
+/* Sticky next-section button on mobile */
+#nextSectionBtn{
+  display:none;
+  position:fixed; bottom:20px; left:50%; transform:translateX(-50%);
+  background:var(--cyan); color:#03161c; border:none; border-radius:99px;
+  font-family:var(--mono); font-size:13px; font-weight:700; letter-spacing:.06em;
+  padding:12px 28px; cursor:pointer; z-index:260; box-shadow:0 4px 20px rgba(56,217,255,.4);
+  white-space:nowrap; transition:opacity .3s, transform .3s;
+}
+@media (max-width:760px){#nextSectionBtn{display:block;}}
+#nextSectionBtn.hidden{opacity:0; pointer-events:none; transform:translateX(-50%) translateY(10px);}
+.vital-card .code{font-family:var(--mono); font-size:26px; font-weight:700;}
+.vital-card .info h4{font-size:16px; margin-bottom:4px;}
+.vital-card .info p{font-size:13.8px; color:var(--text-soft); margin-bottom:6px;}
+.vital-card .info .ex{font-size:12.5px; color:var(--text-faint); font-style:italic;}
+.vital-readout{display:flex; flex-direction:column; align-items:flex-end; gap:6px;}
+.vital-readout .ecg-wrap{width:160px; height:38px;}
+.vital-readout .bpm{font-family:var(--mono); font-size:13px;}
+.vital-readout .tag{font-family:var(--mono); font-size:9.5px; letter-spacing:.08em; text-transform:uppercase; opacity:.8;}
+
+.callout{border-left:3px solid var(--cyan); background:var(--cyan-soft); border-radius:0 10px 10px 0; padding:14px 18px; margin-top:24px; font-size:14px; color:var(--text-soft);}
+.callout b{font-family:var(--mono); color:var(--cyan); text-transform:uppercase; font-size:11px; letter-spacing:.08em; margin-right:8px;}
+
+/* ====================================================
+   QUEUE (Priority)
+   ==================================================== */
+.queue-list{display:flex; flex-direction:column; gap:14px;}
+.queue-row{background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:18px 22px; position:relative; overflow:hidden;}
+.queue-row .qtop{display:flex; align-items:center; gap:14px; margin-bottom:10px;}
+.queue-row .qcode{font-family:var(--mono); font-weight:700; font-size:20px; border-radius:8px; padding:4px 10px;}
+.queue-row h4{font-size:15.5px;}
+.queue-row p.def{font-size:13.8px; color:var(--text-soft); margin:6px 0 10px;}
+.queue-row .facts{display:flex; gap:20px; font-size:12.5px; flex-wrap:wrap;}
+.queue-row .facts b{display:block; font-family:var(--mono); font-size:10px; text-transform:uppercase; color:var(--text-faint); letter-spacing:.06em; margin-bottom:2px;}
+.qtrack{height:6px; background:#03090F; border-radius:99px; position:relative; overflow:hidden; margin-top:4px;}
+.qtrack .qfill{position:absolute; top:0; left:0; height:100%; border-radius:99px; width:0%; transition:width 1.1s var(--ease-pop);}
+.qtrack.lit .qfill{width:var(--target);}
+.qtrack-labels{display:flex; justify-content:space-between; font-family:var(--mono); font-size:9px; color:var(--text-faint); margin-top:4px; letter-spacing:.06em;}
+
+/* ====================================================
+   MATRIX
+   ==================================================== */
+.toggle-row{display:flex; gap:24px; flex-wrap:wrap; margin-bottom:30px;}
+.toggle-group .lbl{font-family:var(--mono); font-size:11.5px; color:var(--text-faint); text-transform:uppercase; letter-spacing:.08em; margin-bottom:6px; display:block;}
+.toggle-btns{display:flex; border:1px solid var(--line-bright); border-radius:10px; overflow:hidden;}
+.toggle-btns button{font-family:var(--mono); font-size:12.5px; font-weight:600; padding:10px 18px; background:var(--panel); border:none; color:var(--text-soft); cursor:pointer;}
+.toggle-btns button+button{border-left:1px solid var(--line-bright);}
+.toggle-btns button.on{background:var(--cyan); color:#03161c;}
+
+.matrix-grid{display:grid; grid-template-columns:130px 1fr 1fr; gap:10px;}
+.matrix-grid .col-head, .matrix-grid .row-head{font-family:var(--mono); font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--text-faint); display:flex; align-items:center; justify-content:center; text-align:center; padding:6px;}
+.matrix-grid .row-head{justify-content:flex-start;}
+@media (max-width:720px){.matrix-grid{grid-template-columns:1fr; gap:14px;} .matrix-grid .axis-corner,.matrix-grid .col-head,.matrix-grid .row-head{display:none;}}
+.quadrant{border-radius:14px; padding:20px; border:1.5px solid var(--line); background:var(--panel); transition:transform .25s, box-shadow .25s, opacity .25s, border-color .25s;}
+.quadrant .qtag{display:inline-block; font-family:var(--mono); font-size:9.5px; text-transform:uppercase; letter-spacing:.06em; opacity:.7; margin-bottom:8px;}
+.quadrant h4{font-size:16px; margin-bottom:6px;}
+.quadrant p{font-size:13.5px; color:var(--text-soft); margin-bottom:6px;}
+.quadrant .ex{font-size:12px; color:var(--text-faint); font-style:italic;}
+.quadrant.dim{opacity:.35;}
+.quadrant.active{transform:scale(1.02); box-shadow:0 0 0 1px currentColor, 0 20px 40px rgba(0,0,0,.5);}
+.quadrant.hh{color:var(--s1);} .quadrant.hl{color:var(--s3);} .quadrant.lh{color:var(--p0);} .quadrant.ll{color:var(--s4);}
+.quadrant h4, .quadrant .qtag{color:inherit;}
+.verdict-strip{margin-top:22px; padding:14px 20px; border-radius:10px; background:var(--panel); border:1px dashed var(--line-bright); font-family:var(--mono); font-size:13px; color:var(--text-soft);}
+.verdict-strip strong{color:var(--text);}
+
+/* ====================================================
+   CASE FILES
+   ==================================================== */
+.case-grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); gap:18px;}
+.case-card{background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:20px; position:relative; overflow:hidden; --i:0;}
+.case-card .ctitle{font-size:14.5px; font-weight:600; margin-bottom:10px; min-height:42px;}
+.case-card .creason{font-size:12.5px; color:var(--text-soft); margin-bottom:14px;}
+.case-badges{display:flex; gap:8px; flex-wrap:wrap;}
+.stamp{
+  font-family:var(--mono); font-weight:700; font-size:11px; padding:5px 10px; border-radius:6px; border:1.5px solid currentColor;
+  transform:scale(1.6) rotate(-10deg); opacity:0; transition:transform .45s var(--ease-pop), opacity .45s var(--ease-pop);
+}
+.case-card.in .stamp{transform:scale(1) rotate(-6deg); opacity:1;}
+.case-card.in .stamp.pri{transition-delay:.15s;}
+.stamp.sev{color:var(--s1);} .stamp.pri{color:var(--p0);}
+
+/* ====================================================
+   PROTOCOL (golden rules)
+   ==================================================== */
+.protocol-list{display:flex; flex-direction:column; gap:18px;}
+.protocol-row{display:flex; gap:18px; align-items:flex-start; padding:20px 24px; border-radius:14px; border:1px solid var(--line); background:var(--panel); opacity:.4; filter:saturate(.4); transition:opacity .4s, filter .4s, border-color .4s, box-shadow .4s;}
+.protocol-row.lit{opacity:1; filter:saturate(1); border-color:var(--cyan); box-shadow:0 0 30px rgba(56,217,255,.12);}
+.protocol-row .pnum{font-family:var(--mono); font-size:22px; color:var(--cyan); flex-shrink:0; width:36px;}
+.protocol-row p{font-size:14.5px; margin:0; color:var(--text-soft);}
+.protocol-row.lit p{color:var(--text);}
+
+/* ====================================================
+   PULSE CHECK (mini quiz)
+   ==================================================== */
+.pulse-grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); gap:16px;}
+.pcard{perspective:1200px; min-height:170px; cursor:pointer; border:none; background:transparent; padding:0; text-align:left; display:block; color:var(--text); font-family:inherit;}
+.pcard-inner{position:relative; width:100%; height:100%; min-height:170px; transition:transform .5s var(--ease-pop); transform-style:preserve-3d;}
+.pcard.flipped .pcard-inner{transform:rotateY(180deg);}
+.pface{position:absolute; inset:0; border-radius:14px; padding:18px; backface-visibility:hidden; border:1px solid var(--line); display:flex; flex-direction:column; color:var(--text);}
+.pface.front{background:var(--panel);}
+.pface.back{background:#0E2730; border-color:var(--cyan); transform:rotateY(180deg);}
+.pface .ptag{font-family:var(--mono); font-size:10px; color:var(--cyan); text-transform:uppercase; letter-spacing:.06em; margin-bottom:10px;}
+.pface .ptext{font-size:14px; line-height:1.45; color:var(--text);}
+.phint{margin-top:auto; font-family:var(--mono); font-size:10px; color:var(--text-faint); padding-top:10px;}
+
+/* ====================================================
+   DISCHARGE
+   ==================================================== */
+.discharge{text-align:center; padding-bottom:140px;}
+.checklist{display:flex; flex-direction:column; gap:14px; max-width:380px; margin:0 auto 40px; text-align:left;}
+.check-item{display:flex; align-items:center; gap:14px; font-family:var(--mono); font-size:14px; color:var(--text-faint); opacity:.4; transition:opacity .4s, color .4s;}
+.check-item.done{opacity:1; color:var(--text);}
+.check-item svg{width:22px; height:22px; flex-shrink:0;}
+.check-item svg path{stroke:var(--s4); stroke-width:3; fill:none; stroke-linecap:round; stroke-linejoin:round; stroke-dasharray:24; stroke-dashoffset:24; transition:stroke-dashoffset .5s ease .15s;}
+.check-item.done svg path{stroke-dashoffset:0;}
+blockquote{font-size:18px; font-style:italic; max-width:560px; margin:0 auto 18px; color:var(--text);}
+.byline{font-family:var(--mono); font-size:11.5px; color:var(--text-faint);}
+footer{text-align:center; padding:0 24px 60px; font-family:var(--mono); font-size:11px; color:var(--text-faint);}
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<div id="progress"></div>
+<button id="nextSectionBtn" aria-label="Go to next section">Next Section ↓</button>
+
+<nav class="rail" aria-label="Chapter navigation">
+  <button data-target="hero" data-label="Admit" class="active"></button>
+  <button data-target="vitals" data-label="Vitals"></button>
+  <button data-target="queue" data-label="The Queue"></button>
+  <button data-target="board" data-label="The Board"></button>
+  <button data-target="cases" data-label="Case Files"></button>
+  <button data-target="protocol" data-label="Protocol"></button>
+  <button data-target="pulse" data-label="Pulse Check"></button>
+  <button data-target="discharge" data-label="Discharge"></button>
+</nav>
+
+<main id="main">
+
+  <section class="hero" id="hero">
+    <div class="pulse-ring"></div>
+    <div class="hero-kicker"><span class="blip"></span> Defect Triage Unit · Now Admitting</div>
+    <h1>Same bug.<br>Two completely <span class="em">different charts.</span></h1>
+    <p class="deck">Severity is the patient's vitals — how badly the system is hurt. Priority is the waiting-room queue — who gets seen first. Watch them move independently.</p>
+
+    <div class="monitors">
+      <div class="monitor">
+        <div class="mlabel">Severity Monitor <span class="live">● LIVE</span></div>
+        <div class="ecg-wrap">
+          <div class="ecg-track" style="animation-duration:.7s;">
+            <svg viewBox="0 0 300 80" preserveAspectRatio="none"><path d="M0,40 L20,40 L25,8 L30,72 L35,18 L40,40 L70,40 L75,4 L80,76 L85,14 L90,40 L150,40 L155,6 L160,74 L165,16 L170,40 L300,40" fill="none" stroke="#FF3B5C" stroke-width="3"/></svg>
+            <svg viewBox="0 0 300 80" preserveAspectRatio="none"><path d="M0,40 L20,40 L25,8 L30,72 L35,18 L40,40 L70,40 L75,4 L80,76 L85,14 L90,40 L150,40 L155,6 L160,74 L165,16 L170,40 L300,40" fill="none" stroke="#FF3B5C" stroke-width="3"/></svg>
+          </div>
+        </div>
+        <div class="reading"><span class="num">S1</span><span class="unit">CRITICAL · BLOCKER</span></div>
+      </div>
+
+      <div class="queue-board">
+        <div class="mlabel">Now Serving · Priority</div>
+        <div class="flipboard" id="flipboard">
+          <div class="flipdigit"><span id="flipchar">P0</span></div>
+        </div>
+        <div class="now-serving-label">queue updates by sprint, not by chart</div>
+      </div>
+    </div>
+
+    <div class="scroll-cue"><span>begin rounds</span><span class="arrow"></span></div>
+  </section>
+
+  <!-- ============================================================ -->
+  <section class="scene" id="vitals">
+    <div class="scene-tag"><span class="ln"></span> 01 / Vitals</div>
+    <h2 class="reveal">Severity is the patient's vitals.</h2>
+    <p class="lede reveal">Set by QA. A technical fact. It does not change because someone important is watching the demo.</p>
+
+    <div class="vitals-grid stagger">
+      <div class="vital-card reveal" style="--i:0" role="region" aria-label="S1 Critical severity">
+        <div class="code" style="color:var(--s1)" aria-hidden="true">S1</div>
+        <div class="info"><h4>🛑 Critical (Blocker)</h4><p>Core feature completely fails, stopping all testing or production workflow. No workaround.</p><p class="ex">Payment gateway crash — no transactions possible</p></div>
+        <div class="vital-readout">
+          <div class="ecg-wrap"><div class="ecg-track" style="animation-duration:.6s;" aria-hidden="true">
+            <svg viewBox="0 0 300 80" preserveAspectRatio="none"><path d="M0,40 L20,40 L25,5 L30,75 L35,12 L40,40 L70,40 L75,3 L80,77 L85,10 L90,40 L150,40 L155,4 L160,76 L165,11 L170,40 L300,40" fill="none" stroke="var(--s1)" stroke-width="3" transform="scale(1,1.25)" transform-origin="center"/></svg>
+            <svg viewBox="0 0 300 80" preserveAspectRatio="none"><path d="M0,40 L20,40 L25,5 L30,75 L35,12 L40,40 L70,40 L75,3 L80,77 L85,10 L90,40 L150,40 L155,4 L160,76 L165,11 L170,40 L300,40" fill="none" stroke="var(--s1)" stroke-width="3" transform="scale(1,1.25)" transform-origin="center"/></svg>
+          </div></div>
+          <div class="bpm" style="color:var(--s1)">FLATLINE RISK</div>
+          <div class="tag" style="color:var(--s1)">❌ no workaround</div>
+        </div>
+      </div>
+
+      <div class="vital-card reveal" style="--i:1" role="region" aria-label="S2 Major severity">
+        <div class="code" style="color:var(--s2)" aria-hidden="true">S2</div>
+        <div class="info"><h4>⚠️ Major (High)</h4><p>Major component is broken and causes failure, but a functional workaround exists.</p><p class="ex">Search returns no results; browse categories manually</p></div>
+        <div class="vital-readout">
+          <div class="ecg-wrap"><div class="ecg-track" style="animation-duration:.85s;" aria-hidden="true">
+            <svg viewBox="0 0 300 80" preserveAspectRatio="none"><path d="M0,40 L20,40 L25,8 L30,72 L35,18 L40,40 L70,40 L75,4 L80,76 L85,14 L90,40 L150,40 L155,6 L160,74 L165,16 L170,40 L300,40" fill="none" stroke="var(--s2)" stroke-width="3"/></svg>
+            <svg viewBox="0 0 300 80" preserveAspectRatio="none"><path d="M0,40 L20,40 L25,8 L30,72 L35,18 L40,40 L70,40 L75,4 L80,76 L85,14 L90,40 L150,40 L155,6 L160,74 L165,16 L170,40 L300,40" fill="none" stroke="var(--s2)" stroke-width="3"/></svg>
+          </div></div>
+          <div class="bpm" style="color:var(--s2)">182 BPM</div>
+          <div class="tag" style="color:var(--s2)">⚡ workaround: painful</div>
+        </div>
+      </div>
+
+      <div class="vital-card reveal" style="--i:2" role="region" aria-label="S3 Moderate severity">
+        <div class="code" style="color:var(--s3)" aria-hidden="true">S3</div>
+        <div class="info"><h4>🔶 Moderate (Medium)</h4><p>System behaves incorrectly or unfavorably, but most of the system remains operational.</p><p class="ex">Date filter on reports not working; user scrolls manually</p></div>
+        <div class="vital-readout">
+          <div class="ecg-wrap"><div class="ecg-track" style="animation-duration:1.3s;" aria-hidden="true">
+            <svg viewBox="0 0 300 80" preserveAspectRatio="none"><path d="M0,40 C30,22 60,58 90,40 C120,22 150,58 180,40 C210,22 240,58 270,40 C285,32 295,40 300,40" fill="none" stroke="var(--s3)" stroke-width="3"/></svg>
+            <svg viewBox="0 0 300 80" preserveAspectRatio="none"><path d="M0,40 C30,22 60,58 90,40 C120,22 150,58 180,40 C210,22 240,58 270,40 C285,32 295,40 300,40" fill="none" stroke="var(--s3)" stroke-width="3"/></svg>
+          </div></div>
+          <div class="bpm" style="color:var(--s3)">128 BPM</div>
+          <div class="tag" style="color:var(--s3)">✅ workaround: easy</div>
+        </div>
+      </div>
+
+      <div class="vital-card reveal" style="--i:3" role="region" aria-label="S4 Minor severity">
+        <div class="code" style="color:var(--s4)" aria-hidden="true">S4</div>
+        <div class="info"><h4>🔷 Minor (Low)</h4><p>A non-critical feature fails, but there is an acceptable and easy workaround.</p><p class="ex">CSV export missing headers; data still usable</p></div>
+        <div class="vital-readout">
+          <div class="ecg-wrap"><div class="ecg-track" style="animation-duration:1.7s;" aria-hidden="true">
+            <svg viewBox="0 0 300 80" preserveAspectRatio="none"><path d="M0,40 C30,30 60,50 90,40 C120,30 150,50 180,40 C210,30 240,50 270,40 C285,35 295,40 300,40" fill="none" stroke="var(--s4)" stroke-width="3"/></svg>
+            <svg viewBox="0 0 300 80" preserveAspectRatio="none"><path d="M0,40 C30,30 60,50 90,40 C120,30 150,50 180,40 C210,30 240,50 270,40 C285,35 295,40 300,40" fill="none" stroke="var(--s4)" stroke-width="3"/></svg>
+          </div></div>
+          <div class="bpm" style="color:var(--s4)">92 BPM</div>
+          <div class="tag" style="color:var(--s4)">✅ workaround: ready</div>
+        </div>
+      </div>
+
+      <div class="vital-card reveal" style="--i:4" role="region" aria-label="S5 Cosmetic severity">
+        <div class="code" style="color:var(--s5)" aria-hidden="true">S5</div>
+        <div class="info"><h4>🔵 Cosmetic (Trivial)</h4><p>Visual issues, overlapping elements, or text typos that do not affect functionality.</p><p class="ex">Button colour grey instead of blue on checkout page</p></div>
+        <div class="vital-readout">
+          <div class="ecg-wrap"><div class="ecg-track" style="animation-duration:2.1s;" aria-hidden="true">
+            <svg viewBox="0 0 300 80" preserveAspectRatio="none"><path d="M0,40 C30,36 60,44 90,40 C120,36 150,44 180,40 C210,36 240,44 270,40 C285,38 295,40 300,40" fill="none" stroke="var(--s5)" stroke-width="3"/></svg>
+            <svg viewBox="0 0 300 80" preserveAspectRatio="none"><path d="M0,40 C30,36 60,44 90,40 C120,36 150,44 180,40 C210,36 240,44 270,40 C285,38 295,40 300,40" fill="none" stroke="var(--s5)" stroke-width="3"/></svg>
+          </div></div>
+          <div class="bpm" style="color:var(--s5)">61 BPM</div>
+          <div class="tag" style="color:var(--s5)">ℹ️ no function affected</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="callout reveal"><b>Key rule</b>Severity is a technical fact. It does not change based on who is watching the demo or what the release date is.</div>
+  </section>
+
+  <!-- ============================================================ -->
+  <section class="scene" id="queue">
+    <div class="scene-tag"><span class="ln"></span> 02 / The Queue</div>
+    <h2 class="reveal">Priority is the waiting-room line.</h2>
+    <p class="lede reveal">Set by the Product Manager. It moves — by release date, by escalation, by sprint. The bar below shows how far forward each ticket jumps.</p>
+
+    <div class="queue-list stagger">
+      <div class="queue-row reveal" style="--i:0">
+        <div class="qtop"><span class="qcode" style="background:rgba(177,78,255,.15); color:var(--p0)">P0</span><h4>Must Fix Now</h4></div>
+        <p class="def">Defect severely impairs operations or critically hurts company reputation. Fix immediately — blocks release.</p>
+        <div class="facts"><div><b>Set by</b>PM + CTO / QA Lead</div><div><b>When</b>Within hours — same day</div></div>
+        <div class="qtrack" data-target="2" style="--target:98%"><div class="qfill" style="background:var(--p0);"></div></div>
+        <div class="qtrack-labels"><span>FRONT OF LINE</span><span>BACK</span></div>
+      </div>
+      <div class="queue-row reveal" style="--i:1">
+        <div class="qtop"><span class="qcode" style="background:rgba(255,59,92,.15); color:var(--p1)">P1</span><h4>Must Fix</h4></div>
+        <p class="def">Important defect in current sprint scope. No severe consequences if deferred by one build cycle.</p>
+        <div class="facts"><div><b>Set by</b>Product Manager</div><div><b>When</b>Current sprint / next build</div></div>
+        <div class="qtrack" data-target="2" style="--target:72%"><div class="qfill" style="background:var(--p1);"></div></div>
+        <div class="qtrack-labels"><span>FRONT OF LINE</span><span>BACK</span></div>
+      </div>
+      <div class="queue-row reveal" style="--i:2">
+        <div class="qtop"><span class="qcode" style="background:rgba(255,200,87,.15); color:var(--p2)">P2</span><h4>Should Fix</h4></div>
+        <p class="def">Bug is important but causes no severe consequences. Can wait for the standard development cycle.</p>
+        <div class="facts"><div><b>Set by</b>Product Manager</div><div><b>When</b>Next sprint / planned release</div></div>
+        <div class="qtrack" data-target="2" style="--target:42%"><div class="qfill" style="background:var(--p2);"></div></div>
+        <div class="qtrack-labels"><span>FRONT OF LINE</span><span>BACK</span></div>
+      </div>
+      <div class="queue-row reveal" style="--i:3">
+        <div class="qtop"><span class="qcode" style="background:rgba(74,222,128,.15); color:var(--p3)">P3</span><h4>Nice to Fix</h4></div>
+        <p class="def">Has little to no impact on business or user experience. Takes a back seat to higher-priority issues.</p>
+        <div class="facts"><div><b>Set by</b>PM / team decision</div><div><b>When</b>Backlog — fix when time allows</div></div>
+        <div class="qtrack" data-target="2" style="--target:12%"><div class="qfill" style="background:var(--p3);"></div></div>
+        <div class="qtrack-labels"><span>FRONT OF LINE</span><span>BACK</span></div>
+      </div>
+    </div>
+
+    <div class="callout reveal"><b>Key rule</b>A P3 cosmetic bug becomes P0 the morning before a CEO demo. QA reports severity accurately; the PM owns priority.</div>
+    <div class="callout reveal"><b>Note</b>For release-blocking P0 defects, prioritization is often made jointly with Engineering Leadership (CTO / Engineering Manager / QA Lead).</div>
+  </section>
+
+  <!-- ============================================================ -->
+  <section class="scene" id="board">
+    <div class="scene-tag"><span class="ln"></span> 03 / The Board</div>
+    <h2 class="reveal">The triage whiteboard.</h2>
+    <p class="lede reveal">Two independent axes, four outcomes. Pick a combination and watch the board light up.</p>
+
+    <div class="toggle-row reveal">
+      <div class="toggle-group"><span class="lbl">Severity</span><div class="toggle-btns" id="sevToggle"><button data-val="H">HIGH</button><button data-val="L">LOW</button></div></div>
+      <div class="toggle-group"><span class="lbl">Priority</span><div class="toggle-btns" id="priToggle"><button data-val="H">HIGH</button><button data-val="L">LOW</button></div></div>
+    </div>
+
+    <div class="matrix-grid reveal">
+      <div class="axis-corner"></div>
+      <div class="col-head">High Priority</div>
+      <div class="col-head">Low Priority</div>
+      <div class="row-head">High Severity</div>
+      <div class="quadrant hh" data-q="HH"><span class="qtag">High · High</span><h4>🔥 Fix Immediately</h4><p>No debate. Blocks release or production. All hands on deck.</p><p class="ex">Payment crashes on production</p></div>
+      <div class="quadrant hl" data-q="HL"><span class="qtag">High · Low</span><h4>⏸ Assess &amp; Defer</h4><p>Technically bad, but the business does not need it fixed now.</p><p class="ex">Crash in a feature used by 0.1% of users, not in scope</p></div>
+      <div class="row-head">Low Severity</div>
+      <div class="quadrant lh" data-q="LH"><span class="qtag">Low · High</span><h4>👀 Fix Fast — Visibility</h4><p>Small bug, very visible to clients or leadership. Reputation overrides triviality.</p><p class="ex">Logo broken on homepage — CEO demo tomorrow</p></div>
+      <div class="quadrant ll" data-q="LL"><span class="qtag">Low · Low</span><h4>🗂 Backlog</h4><p>Log it, tag it, revisit it. Blocks nothing.</p><p class="ex">Tooltip typo on settings page</p></div>
+    </div>
+    <div class="verdict-strip reveal" id="verdictStrip">Choose a Severity and a Priority above to light up the board.</div>
+  </section>
+
+  <!-- ============================================================ -->
+  <section class="scene" id="cases">
+    <div class="scene-tag"><span class="ln"></span> 04 / Case Files</div>
+    <h2 class="reveal">Same hospital. Real charts.</h2>
+    <p class="lede reveal">A banking app's open cases, stamped on intake.</p>
+
+    <div class="case-grid stagger" id="caseGrid">
+      <div class="case-card reveal" style="--i:0"><div class="ctitle">Fund transfer crashes the app for all users</div><div class="creason">Core feature. All users affected. No workaround.</div><div class="case-badges"><span class="stamp sev">S1 CRITICAL</span><span class="stamp pri">P0 MUST FIX</span></div></div>
+      <div class="case-card reveal" style="--i:1"><div class="ctitle">Wrong balance shown after successful transfer</div><div class="creason">Data integrity and financial compliance risk.</div><div class="case-badges"><span class="stamp sev">S1 CRITICAL</span><span class="stamp pri">P0 MUST FIX</span></div></div>
+      <div class="case-card reveal" style="--i:2"><div class="ctitle">Statement PDF download fails</div><div class="creason">Workaround exists via email statement.</div><div class="case-badges"><span class="stamp sev" style="color:var(--s2)">S2 MAJOR</span><span class="stamp pri" style="color:var(--p1)">P1 MUST FIX</span></div></div>
+      <div class="case-card reveal" style="--i:3"><div class="ctitle">Last Login timestamp shows wrong timezone</div><div class="creason">Audit &amp; compliance risk despite small UI impact.</div><div class="case-badges"><span class="stamp sev" style="color:var(--s3)">S3 MODERATE</span><span class="stamp pri" style="color:var(--p1)">P1 MUST FIX</span></div></div>
+      <div class="case-card reveal" style="--i:4"><div class="ctitle">Crash on admin report page (0.1% users, not in release)</div><div class="creason">Technically severe, deferred with documented justification.</div><div class="case-badges"><span class="stamp sev">S1 CRITICAL</span><span class="stamp pri" style="color:var(--p3)">P3 NICE TO FIX</span></div></div>
+      <div class="case-card reveal" style="--i:5"><div class="ctitle">Button hover colour wrong on checkout page</div><div class="creason">Pure cosmetic. No user impact.</div><div class="case-badges"><span class="stamp sev" style="color:var(--s5)">S5 COSMETIC</span><span class="stamp pri" style="color:var(--p3)">P3 NICE TO FIX</span></div></div>
+    </div>
+  </section>
+
+  <!-- ============================================================ -->
+  <section class="scene" id="protocol">
+    <div class="scene-tag"><span class="ln"></span> 05 / Protocol</div>
+    <h2 class="reveal">Four rules on the wall.</h2>
+    <p class="lede reveal">Scroll past the hallway — each sign lights up as you pass it.</p>
+
+    <div class="protocol-list">
+      <div class="protocol-row"><span class="pnum">01</span><p>Severity is based on facts. Priority is business judgment. A good QA understands both and communicates the difference clearly.</p></div>
+      <div class="protocol-row"><span class="pnum">02</span><p>Never let external pressure change your Severity rating. It is a technical assessment. Priority is where the business negotiates.</p></div>
+      <div class="protocol-row"><span class="pnum">03</span><p>If you cannot explain why a bug is S1 in one sentence without mentioning the client's name, it probably is not S1.</p></div>
+      <div class="protocol-row"><span class="pnum">04</span><p>Review Priority every sprint. A bug filed three months ago as P3 may now be blocking a key release.</p></div>
+    </div>
+  </section>
+
+  <!-- ============================================================ -->
+  <section class="scene" id="pulse">
+    <div class="scene-tag"><span class="ln"></span> 06 / Pulse Check</div>
+    <h2 class="reveal">Quick recall before you're discharged.</h2>
+    <p class="lede reveal">Tap a card to check your answer.</p>
+
+    <div class="pulse-grid stagger">
+      <button class="pcard reveal" style="--i:0"><div class="pcard-inner">
+        <div class="pface front"><div class="ptag">Q1</div><div class="ptext">Can a Low Severity bug have High Priority?</div><div class="phint">tap to check</div></div>
+        <div class="pface back"><div class="ptag">Answer</div><div class="ptext">Yes. The logo-broken-before-CEO-demo case: cosmetic (S5), but P0 because of visibility risk.</div></div>
+      </div></button>
+      <button class="pcard reveal" style="--i:1"><div class="pcard-inner">
+        <div class="pface front"><div class="ptag">Q2</div><div class="ptext">A dev asks you to lower Severity to avoid escalation. What do you do?</div><div class="phint">tap to check</div></div>
+        <div class="pface back"><div class="ptag">Answer</div><div class="ptext">Refuse. Severity is a technical fact, not a negotiating tool. Priority is the field that can move.</div></div>
+      </div></button>
+      <button class="pcard reveal" style="--i:2"><div class="pcard-inner">
+        <div class="pface front"><div class="ptag">Q3</div><div class="ptext">Who sets Severity? Who sets Priority?</div><div class="phint">tap to check</div></div>
+        <div class="pface back"><div class="ptag">Answer</div><div class="ptext">QA Engineer sets Severity (technical impact). PM / Business Stakeholder sets Priority (business urgency).</div></div>
+      </div></button>
+      <button class="pcard reveal" style="--i:3"><div class="pcard-inner">
+        <div class="pface front"><div class="ptag">Q4</div><div class="ptext">A bug is S3/P2. The client suddenly says it's critical two days before release. What changes?</div><div class="phint">tap to check</div></div>
+        <div class="pface back"><div class="ptag">Answer</div><div class="ptext">Severity stays S3 — the technical impact hasn't changed. Priority escalates to P0/P1.</div></div>
+      </div></button>
+      <button class="pcard reveal" style="--i:4"><div class="pcard-inner">
+        <div class="pface front"><div class="ptag">Q5</div><div class="ptext">What's the difference between Severity and Priority, in one line?</div><div class="phint">tap to check</div></div>
+        <div class="pface back"><div class="ptag">Answer</div><div class="ptext">Severity = how badly it's broken. Priority = how urgently it needs fixing. Independent axes.</div></div>
+      </div></button>
+      <button class="pcard reveal" style="--i:5"><div class="pcard-inner">
+        <div class="pface front"><div class="ptag">Q6</div><div class="ptext">How do you report a deferred High Severity / Low Priority bug at release time?</div><div class="phint">tap to check</div></div>
+        <div class="pface back"><div class="ptag">Answer</div><div class="ptext">In a "Known Issues" section with reason for deferral and explicit PM/PO sign-off. Never ship undisclosed.</div></div>
+      </div></button>
+    </div>
+  </section>
+
+  <!-- ============================================================ -->
+  <section class="scene discharge" id="discharge">
+    <div class="scene-tag" style="justify-content:center;"><span class="ln"></span> 07 / Discharge</div>
+    <h2 class="reveal" style="margin:0 auto 30px;">Chart complete.</h2>
+
+    <div class="checklist" id="checklist">
+      <div class="check-item" data-id="vitals"><svg viewBox="0 0 24 24"><path d="M4 12 L10 18 L20 6"/></svg> Severity — vitals read</div>
+      <div class="check-item" data-id="queue"><svg viewBox="0 0 24 24"><path d="M4 12 L10 18 L20 6"/></svg> Priority — queue understood</div>
+      <div class="check-item" data-id="board"><svg viewBox="0 0 24 24"><path d="M4 12 L10 18 L20 6"/></svg> Matrix — four outcomes mapped</div>
+      <div class="check-item" data-id="protocol"><svg viewBox="0 0 24 24"><path d="M4 12 L10 18 L20 6"/></svg> Protocol — four rules logged</div>
+    </div>
+
+    <blockquote>"Quality is not an act — it is a habit. Accurate severity and well-managed priority are the habits that make defect management predictable."</blockquote>
+    <div class="byline">— Nishant Gaurav · Quality Engineer · Version 1.2 · June 2026</div>
+  </section>
+
+</main>
+
+<footer>Based on ISTQB® Foundation Syllabus &amp; ISO/IEC/IEEE 29119 · Animated Edition · Designed &amp; Authored by Nishant Gaurav · Quality Engineer</footer>
+
+<script>
+(function(){
+  "use strict";
+
+  /* ---------------- progress bar ---------------- */
+  var progressEl = document.getElementById('progress');
+  function updateProgress(){
+    var scrollTop = window.scrollY || document.documentElement.scrollTop;
+    var docHeight = document.documentElement.scrollHeight - window.innerHeight;
+    var pct = docHeight > 0 ? (scrollTop/docHeight)*100 : 0;
+    progressEl.style.width = Math.min(100, Math.max(0,pct)) + '%';
+  }
+  window.addEventListener('scroll', updateProgress, {passive:true});
+  window.addEventListener('resize', updateProgress);
+  updateProgress();
+
+  /* ---------------- chapter rail ---------------- */
+  var railBtns = Array.prototype.slice.call(document.querySelectorAll('.rail button'));
+  var chapterSections = railBtns.map(function(b){ return document.getElementById(b.dataset.target); });
+  railBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      var t = document.getElementById(b.dataset.target);
+      if (t) t.scrollIntoView({behavior:'smooth', block:'start'});
+    });
+  });
+  if ('IntersectionObserver' in window){
+    var railObs = new IntersectionObserver(function(entries){
+      entries.forEach(function(e){
+        if (e.isIntersecting){
+          var id = e.target.id;
+          railBtns.forEach(function(b){ b.classList.toggle('active', b.dataset.target === id); });
+        }
+      });
+    }, {rootMargin:'-40% 0px -55% 0px'});
+    chapterSections.forEach(function(s){ if (s) railObs.observe(s); });
+  }
+
+  /* ---------------- generic reveal-on-scroll ---------------- */
+  var revealEls = Array.prototype.slice.call(document.querySelectorAll('.reveal'));
+  if ('IntersectionObserver' in window){
+    var revealObs = new IntersectionObserver(function(entries, obs){
+      entries.forEach(function(e){
+        if (e.isIntersecting){ e.target.classList.add('in'); obs.unobserve(e.target); }
+      });
+    }, {threshold:0.18});
+    revealEls.forEach(function(el){ revealObs.observe(el); });
+  } else {
+    revealEls.forEach(function(el){ el.classList.add('in'); });
+  }
+
+  /* ---------------- queue track fill on view ---------------- */
+  var qtracks = Array.prototype.slice.call(document.querySelectorAll('.qtrack'));
+  if ('IntersectionObserver' in window){
+    var qObs = new IntersectionObserver(function(entries, obs){
+      entries.forEach(function(e){ if (e.isIntersecting){ e.target.classList.add('lit'); obs.unobserve(e.target); } });
+    }, {threshold:0.4});
+    qtracks.forEach(function(t){ qObs.observe(t); });
+  }
+
+  /* ---------------- case card stamp trigger ---------------- */
+  var caseCards = Array.prototype.slice.call(document.querySelectorAll('.case-card'));
+  if ('IntersectionObserver' in window){
+    var cObs = new IntersectionObserver(function(entries, obs){
+      entries.forEach(function(e){ if (e.isIntersecting){ e.target.classList.add('in'); obs.unobserve(e.target); } });
+    }, {threshold:0.3});
+    caseCards.forEach(function(c){ cObs.observe(c); });
+  } else {
+    caseCards.forEach(function(c){ c.classList.add('in'); });
+  }
+
+  /* ---------------- hero flipboard (Now Serving) ---------------- */
+  var sequence = ['P0','P1','P2','P3'];
+  var idx = 0;
+  var flipEl = document.getElementById('flipchar');
+  var flipDigit = document.querySelector('.flipdigit');
+  var reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!reduceMotion){
+    setInterval(function(){
+      flipDigit.classList.add('flipping');
+      setTimeout(function(){
+        idx = (idx+1) % sequence.length;
+        flipEl.textContent = sequence[idx];
+        flipDigit.classList.remove('flipping');
+      }, 250);
+    }, 2000);
+  }
+
+  /* ---------------- matrix toggles ---------------- */
+  var sevState=null, priState=null;
+  var sevBtns = document.querySelectorAll('#sevToggle button');
+  var priBtns = document.querySelectorAll('#priToggle button');
+  var quadrants = document.querySelectorAll('.quadrant');
+  var verdictStrip = document.getElementById('verdictStrip');
+  var verdictText = {
+    HH:'Fix Immediately — no debate, blocks release.',
+    HL:'Assess &amp; Defer — technically bad, business can wait.',
+    LH:'Fix Fast — visibility risk overrides technical triviality.',
+    LL:'Backlog — fix when free, no outcome blocked.'
+  };
+  function renderMatrix(){
+    sevBtns.forEach(function(b){ b.classList.toggle('on', b.dataset.val===sevState); });
+    priBtns.forEach(function(b){ b.classList.toggle('on', b.dataset.val===priState); });
+    if (sevState && priState){
+      var key = sevState+priState;
+      quadrants.forEach(function(q){
+        var match = q.dataset.q===key;
+        q.classList.toggle('active', match);
+        q.classList.toggle('dim', !match);
+      });
+      verdictStrip.innerHTML = '<strong>'+sevState+' Severity / '+priState+' Priority</strong> → '+verdictText[key];
+    } else {
+      quadrants.forEach(function(q){ q.classList.remove('active','dim'); });
+      verdictStrip.textContent = 'Choose a Severity and a Priority above to light up the board.';
+    }
+  }
+  sevBtns.forEach(function(b){ b.addEventListener('click', function(){ sevState=b.dataset.val; renderMatrix(); }); });
+  priBtns.forEach(function(b){ b.addEventListener('click', function(){ priState=b.dataset.val; renderMatrix(); }); });
+
+  /* ---------------- protocol spotlight (scroll-driven) ---------------- */
+  var protocolRows = Array.prototype.slice.call(document.querySelectorAll('.protocol-row'));
+  var ticking = false;
+  function updateSpotlight(){
+    var centerY = window.innerHeight/2;
+    var closest=null, closestDist=Infinity;
+    protocolRows.forEach(function(row){
+      var r = row.getBoundingClientRect();
+      var rowCenter = r.top + r.height/2;
+      var dist = Math.abs(rowCenter-centerY);
+      if (dist<closestDist){ closestDist=dist; closest=row; }
+    });
+    protocolRows.forEach(function(row){ row.classList.toggle('lit', row===closest && closestDist<window.innerHeight*0.5); });
+    ticking=false;
+  }
+  window.addEventListener('scroll', function(){
+    if (!ticking){ requestAnimationFrame(updateSpotlight); ticking=true; }
+  }, {passive:true});
+  window.addEventListener('resize', updateSpotlight);
+  updateSpotlight();
+
+  /* ---------------- pulse check flip cards ---------------- */
+  document.querySelectorAll('.pcard').forEach(function(card){
+    card.setAttribute('type','button');
+    card.setAttribute('aria-pressed','false');
+    card.addEventListener('click', function(){
+      var flipped = card.classList.toggle('flipped');
+      card.setAttribute('aria-pressed', flipped?'true':'false');
+    });
+  });
+
+  /* ---------------- discharge checklist ---------------- */
+  var checkItems = Array.prototype.slice.call(document.querySelectorAll('.check-item'));
+  if ('IntersectionObserver' in window){
+    var dischargeObs = new IntersectionObserver(function(entries){
+      if (entries[0].isIntersecting){
+        checkItems.forEach(function(item, i){
+          setTimeout(function(){ item.classList.add('done'); }, i*220);
+        });
+      }
+    }, {threshold:0.5});
+    var dischargeSection = document.getElementById('discharge');
+    if (dischargeSection) dischargeObs.observe(dischargeSection);
+  }
+
+  /* ---------------- sticky next-section button (mobile) ---------------- */
+  var nextBtn = document.getElementById('nextSectionBtn');
+  var sectionIds = ['hero','vitals','queue','board','cases','protocol','pulse','discharge'];
+  var sections = sectionIds.map(function(id){ return document.getElementById(id); }).filter(Boolean);
+  function updateNextBtn(){
+    var scrollMid = window.scrollY + window.innerHeight * 0.5;
+    var currentIdx = 0;
+    sections.forEach(function(s, i){ if (s.offsetTop <= scrollMid) currentIdx = i; });
+    var nextIdx = currentIdx + 1;
+    if (nextIdx < sections.length){
+      nextBtn.classList.remove('hidden');
+      nextBtn.onclick = function(){ sections[nextIdx].scrollIntoView({behavior:'smooth', block:'start'}); };
+    } else {
+      nextBtn.classList.add('hidden');
+    }
+  }
+  window.addEventListener('scroll', updateNextBtn, {passive:true});
+  updateNextBtn();
+
+})();
+</script>
+</body>
+</html>
